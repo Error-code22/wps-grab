@@ -1,0 +1,19 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# Downloaded test artifacts
+*.docx
+*.pdf
+*.xlsx
+*.pptx
+*.bin
+downloaded_*
+
+# OS
+Thumbs.db
+Desktop.ini
+.DS_Store
