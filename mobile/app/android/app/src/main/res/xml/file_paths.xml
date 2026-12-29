@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- Files written to cacheDir/grabbed before handing them to other apps. -->
+    <cache-path
+        name="grabbed"
+        path="grabbed/" />
+</paths>

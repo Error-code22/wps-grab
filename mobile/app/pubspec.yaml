@@ -1,0 +1,23 @@
+name: wps_grab
+description: "Android app: open WPS/KDocs share links and get the real document, no WPS app or login."
+publish_to: 'none'
+version: 1.2.0+2
+
+environment:
+  sdk: ^3.14.3
+
+dependencies:
+  flutter:
+    sdk: flutter
+  # Material 3 widgets (Flutter >= 3.47 extracted the Material library).
+  material_ui: ^1.14.0
+  # Pure-Dart zip reader: used for the in-app docx/xlsx/pptx text preview.
+  archive: ^4.8.3
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true

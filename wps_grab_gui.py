@@ -15,7 +15,7 @@ from PyQt5 import QtCore, QtGui, QtWidgets
 from wps_core import GrabError, fetch_file, parse_key
 
 APP_NAME = "WPS Grab"
-APP_VERSION = "1.1"
+APP_VERSION = "1.2"
 DOWNLOADS_DIR = Path.home() / "Downloads" / "WPS Grab"
 # ---------------------------------------------------------------- palette
 DARK = {
