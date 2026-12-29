@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import socket
 import urllib.error
 import urllib.parse
 import urllib.request
+from pathlib import Path
 
 API_BASE = "https://www.kdocs.cn"   # tests point this at a local fake server
 UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -91,9 +93,32 @@ def _open(req: urllib.request.Request, timeout: float):
                         f"connection ({exc.reason})") from None
 
 
+def _safe_filename(name: str, fallback: str) -> str:
+    """Filesystem-safe name (Windows-invalid chars replaced, kept to 150 chars)."""
+    clean = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", name).strip().rstrip(".")
+    if not clean or clean in (".", ".."):
+        clean = fallback
+    return clean[:150]
+
+
+def _unique_path(dest_dir: Path, safe: str) -> Path:
+    """dest_dir/safe, or 'safe (1).ext', 'safe (2).ext', ... if it exists."""
+    out = dest_dir / safe
+    n = 1
+    while out.exists():
+        out = dest_dir / f"{Path(safe).stem} ({n}){Path(safe).suffix}"
+        n += 1
+    return out
+
+
 def fetch_file(key: str, on_start=None, on_progress=None, should_stop=None,
-               api_timeout: float = 30, dl_timeout: float = 120):
-    """Returns (filename, bytes). Raises GrabError with a specific kind."""
+               api_timeout: float = 30, dl_timeout: float = 120, dest_dir=None):
+    """Download one shared file. Raises GrabError with a specific kind.
+
+    Returns (filename, bytes) by default, or (filename, Path) when dest_dir is
+    given — then the file is streamed to '<name>.part' and renamed atomically
+    when complete, so large files never sit in memory.
+    """
     stop = should_stop or (lambda: False)
     referer = f"{API_BASE}/l/{key}"
     hdrs = {"User-Agent": UA, "Referer": referer}
@@ -125,18 +150,49 @@ def fetch_file(key: str, on_start=None, on_progress=None, should_stop=None,
         total = int(resp.headers.get("Content-Length") or 0)
         if on_start:
             on_start(name)
+
+        out_path = tmp_path = fh = None
+        if dest_dir is not None:
+            dest_dir = Path(dest_dir)
+            dest_dir.mkdir(parents=True, exist_ok=True)
+            out_path = _unique_path(dest_dir, _safe_filename(name, f"wps_{key}.bin"))
+            tmp_path = out_path.with_name(out_path.name + ".part")
+            fh = open(tmp_path, "wb")
+
         chunks, got = [], 0
-        while True:
-            if stop():
-                raise GrabError("cancelled", "Cancelled")
-            try:
-                chunk = resp.read(65536)
-            except (socket.timeout, TimeoutError, OSError) as exc:
-                raise GrabError("network", f"Download interrupted ({exc})") from None
-            if not chunk:
-                break
-            chunks.append(chunk)
-            got += len(chunk)
-            if on_progress and total:
-                on_progress(int(got * 100 / total))
+        try:
+            while True:
+                if stop():
+                    raise GrabError("cancelled", "Cancelled")
+                try:
+                    chunk = resp.read(65536)
+                except (socket.timeout, TimeoutError, OSError) as exc:
+                    raise GrabError("network", f"Download interrupted ({exc})") from None
+                if not chunk:
+                    break
+                if fh is not None:
+                    fh.write(chunk)
+                else:
+                    chunks.append(chunk)
+                got += len(chunk)
+                if on_progress and total:
+                    on_progress(int(got * 100 / total))
+            if total and got != total:
+                raise GrabError("network", f"Download incomplete: got {got:,} of "
+                                f"{total:,} bytes")
+        except BaseException:
+            if fh is not None:
+                fh.close()
+                fh = None
+                try:
+                    tmp_path.unlink()
+                except OSError:
+                    pass
+            raise
+
+        if fh is not None:
+            fh.close()
+            os.replace(tmp_path, out_path)
+            return name, out_path
+
     return name, b"".join(chunks)

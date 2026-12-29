@@ -78,5 +78,30 @@ try: core.fetch_file("goodkey01", should_stop=lambda: True)
 except core.GrabError as e:
     ok = e.kind == "cancelled"; fails += not ok
     print(f"{'PASS' if ok else 'FAIL'}  {'cancel mid-download':30s} -> {e.kind}")
+
+# streaming to disk (dest_dir): streamed, renamed atomically, no .part left
+import pathlib, tempfile
+with tempfile.TemporaryDirectory() as td:
+    name, path = core.fetch_file("goodkey01", dest_dir=td)
+    path = pathlib.Path(path)
+    ok = (name == "My Report.docx" and path.exists()
+          and path.name == "My Report.docx" and path.read_bytes() == FILE
+          and not list(pathlib.Path(td).glob("*.part")))
+    fails += not ok
+    print(f"{'PASS' if ok else 'FAIL'}  {'stream to disk':30s} -> {path.name} ({path.stat().st_size:,} bytes)")
+    # same name again -> unique "(1)" suffix, first file untouched
+    name2, path2 = core.fetch_file("goodkey01", dest_dir=td)
+    path2 = pathlib.Path(path2)
+    ok = path2.name == "My Report (1).docx" and path.read_bytes() == FILE
+    fails += not ok
+    print(f"{'PASS' if ok else 'FAIL'}  {'duplicate name':30s} -> {path2.name}")
+    # cancel in streaming mode leaves no partial file behind
+    try:
+        core.fetch_file("goodkey01", should_stop=lambda: True, dest_dir=td)
+        ok = False
+    except core.GrabError as e:
+        ok = e.kind == "cancelled" and not list(pathlib.Path(td).glob("*.part"))
+    fails += not ok
+    print(f"{'PASS' if ok else 'FAIL'}  {'cancel leaves no .part':30s} -> {ok}")
 print(f"\n{'ALL PASSED' if not fails else str(fails)+' FAILED'}")
 raise SystemExit(1 if fails else 0)

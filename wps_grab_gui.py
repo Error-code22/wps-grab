@@ -1,14 +1,12 @@
 """WPS Grab — PyQt5 GUI.
 
 Paste WPS/KDocs share links, get the actual documents.
-No WPS app, no login. Core logic proven in wps_test.py.
+No WPS app, no login. Core logic lives in wps_core.py.
 """
 
 from __future__ import annotations
 
 import html
-import os
-import re
 import sys
 from pathlib import Path
 
@@ -17,7 +15,7 @@ from PyQt5 import QtCore, QtGui, QtWidgets
 from wps_core import GrabError, fetch_file, parse_key
 
 APP_NAME = "WPS Grab"
-APP_VERSION = "1.0"
+APP_VERSION = "1.1"
 DOWNLOADS_DIR = Path.home() / "Downloads" / "WPS Grab"
 # ---------------------------------------------------------------- palette
 DARK = {
@@ -62,22 +60,15 @@ class GrabWorker(QtCore.QThread):
             try:
                 key = parse_key(raw)
                 self._log("info", f"[{i}] Resolving {key} …")
-                name, data = fetch_file(
+                name, path = fetch_file(
                     key,
                     on_start=lambda n, i=i: self.file_start.emit(n, i),
                     on_progress=self.file_progress.emit,
-                    should_stop=lambda: self._stop)
-
-                safe = re.sub(r'[<>:"/\\|?*]', "_", name)[:150]
-                out = DOWNLOADS_DIR / safe
-                n = 1
-                while out.exists():
-                    out = DOWNLOADS_DIR / f"{Path(safe).stem} ({n}){Path(safe).suffix}"
-                    n += 1
-                out.write_bytes(data)
+                    should_stop=lambda: self._stop,
+                    dest_dir=DOWNLOADS_DIR)
                 self.file_progress.emit(100)
-                self.file_done.emit(name, str(out))
-                self._log("ok", f"[{i}] Saved  {name}  ({len(data):,} bytes)")
+                self.file_done.emit(name, str(path))
+                self._log("ok", f"[{i}] Saved  {name}  ({path.stat().st_size:,} bytes)")
                 ok += 1
             except GrabError as exc:
                 self._log("err", f"[{i}] {exc}")
@@ -98,8 +89,26 @@ class MainWindow(QtWidgets.QMainWindow):
         self.worker: GrabWorker | None = None
         self.setWindowTitle(APP_NAME)
         self.resize(620, 560)
+        self.setAcceptDrops(True)
         self._build()
         self._style()
+
+    # ------------------------------------------------------- drag and drop
+    def dragEnterEvent(self, event: QtGui.QDragEnterEvent) -> None:
+        md = event.mimeData()
+        if md.hasUrls() or md.hasText():
+            event.acceptProposedAction()
+
+    def dropEvent(self, event: QtGui.QDropEvent) -> None:
+        md = event.mimeData()
+        if md.hasUrls():
+            text = "\n".join(u.toString() for u in md.urls() if u.isValid())
+        else:
+            text = md.text()
+        if text.strip():
+            existing = self.input.toPlainText().strip()
+            self.input.setPlainText(f"{existing}\n{text.strip()}" if existing else text.strip())
+        event.acceptProposedAction()
 
     # ------------------------------------------------------------ widgets
     def _build(self) -> None:
@@ -215,7 +224,8 @@ class MainWindow(QtWidgets.QMainWindow):
             f'{html.escape(msg)}</span>')
 
     def on_grab(self) -> None:
-        links = [ln for ln in self.input.toPlainText().splitlines() if ln.strip()]
+        links = [ln.strip() for ln in self.input.toPlainText().splitlines() if ln.strip()]
+        links = list(dict.fromkeys(links))
         if not links:
             self._append_log("err", "Paste at least one link first.")
             return
@@ -251,7 +261,7 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def on_open(self) -> None:
         DOWNLOADS_DIR.mkdir(parents=True, exist_ok=True)
-        os.startfile(DOWNLOADS_DIR)  # noqa: S606 — intended Windows shell open
+        QtGui.QDesktopServices.openUrl(QtCore.QUrl.fromLocalFile(str(DOWNLOADS_DIR)))
 
 
 def main() -> int:

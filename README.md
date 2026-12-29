@@ -1,69 +1,122 @@
 # WPS Grab
 
-Paste a WPS / KDocs share link → get the actual document. **No WPS Office install, no account, no login.**
+[![tests](https://github.com/Error-code22/wps-grab/actions/workflows/tests.yml/badge.svg)](https://github.com/Error-code22/wps-grab/actions/workflows/tests.yml)
+[![license: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue.svg)](LICENSE)
+[![python 3.10+](https://img.shields.io/badge/python-3.10%2B-3776AB.svg?logo=python&logoColor=white)](https://www.python.org)
 
-Built because someone sent a `.docx` as a WPS share link and the only official way to open it was a ~500 MB office suite.
+**Paste a WPS / KDocs share link → get the actual document. No WPS Office install, no account, no login.**
 
-## How it works
+Someone sends you a `.docx` as a WPS share link and the page only offers a ~500 MB office suite. WPS Grab fetches the file directly — usually in about two seconds.
 
+![WPS Grab screenshot](docs/screenshot.png)
+
+## Why it works
+
+Every WPS/KDocs share link carries a share key. The public download API returns a short-lived direct URL for that key — no cookies, no login, just the share page as `Referer`:
+
+```text
+you paste  https://eu.wps.com/cms/docs/d/<key>?...
+                │  extract share key
+                ▼
+GET https://www.kdocs.cn/api/office/file/<key>/download
+    Referer: https://www.kdocs.cn/l/<key>
+                │  → {"download_url": "https://.../api/object/..."}
+                ▼
+GET <download_url>  →  original file + original filename (Content-Disposition)
 ```
-you paste  →  https://eu.wps.com/cms/docs/d/cbExampleKey0001?...
-                    │
-                    ▼  extract share key
-             cbExampleKey0001
-                    │
-                    ▼  GET https://www.kdocs.cn/api/office/file/<key>/download
-                    │  (Referer: https://www.kdocs.cn/l/<key>)   ← no login needed
-                    ▼
-             {"download_url": "https://alic-eur.ag.wps.com/api/object/..."}
-                    │
-                    ▼  download with progress, keep original filename
-             Downloads\WPS Grab\FRONT PAGE ....docx   (40 KB, ~2 seconds)
+
+The "please install our app" page is just a funnel — the file was always one API call away.
+
+## Usage
+
+### GUI (Windows / Linux / macOS)
+
+```bash
+pip install -r requirements.txt
+python wps_grab_gui.py
 ```
 
-The "please install our app" page is a funnel; the file was always one API call away.
+Or double-click **`WPS Grab.bat`** on Windows (uses `pythonw`, so no console window).
 
-## Use
+Paste one or more links (one per line) and press **Grab files** — or drag and drop links onto the window. Files are saved to `Downloads/WPS Grab`; **Open folder** takes you there.
 
-1. Double-click **`WPS Grab.bat`** (uses `pythonw`, so no console window)
-2. Paste one or more links (one per line)
-3. **Grab files** — progress bar + colored log; files land in `Downloads\WPS Grab`
-4. Wrong grab? **Cancel** works mid-download. **Open folder** jumps to the output.
+### CLI — stdlib only
 
-## Requirements
+No dependencies beyond Python 3.10+:
 
-- Python 3.10+ with `PyQt5` (`pip install PyQt5`)
+```bash
+python wps_grab.py https://eu.wps.com/cms/docs/d/<key>
+python wps_grab.py -o ~/Documents link1 link2
+python wps_grab.py -o ./out < links.txt
+```
 
-## Tested link types
+### Android (Termux)
 
-| Link | Status |
+The CLI runs as-is under Termux. To get a *share sheet → saved file* flow on your phone:
+
+```bash
+pkg install python
+termux-setup-storage
+git clone https://github.com/Error-code22/wps-grab ~/wps-grab
+mkdir -p ~/.termux
+cp ~/wps-grab/mobile/termux-url-opener ~/.termux/termux-url-opener
+chmod +x ~/.termux/termux-url-opener
+```
+
+Then share a WPS link from WhatsApp (or any app) → **Share → Termux**. The document lands in your `Downloads` folder.
+
+## Error handling
+
+Errors are classified, so the app tells you *why* a link failed instead of "something went wrong":
+
+| Kind | Meaning |
 |---|---|
-| `eu/ap/us.wps.com/cms/docs/d/<key>` (WhatsApp-style funnel link) | ✅ works |
-| `www.kdocs.cn/l/<key>` (KDocs short link) | ✅ works |
-| Dead / expired share (owner deleted) | ✅ handled — clear error, no crash |
-| Garbage input / not a URL | ✅ handled — parse error, no crash |
-| Owner disabled download | ✅ handled — server refuses, app shows why |
+| `bad_link` | not a share link / garbage input |
+| `no_download` | owner disabled downloading (view-only) |
+| `locked` | login/password required, owner restricted access, or signed URL expired |
+| `not_found` | deleted file / cancelled share |
+| `rate_limited` | WPS is throttling — wait a minute |
+| `server` | WPS server error (5xx) |
+| `network` | timeout, no connection, interrupted download |
+| `bad_response` | got an HTML login/captcha page instead of data |
+| `cancelled` | you cancelled it |
 
-Live end-to-end tests: `python test_live.py` (hits real WPS servers).
-Offline error-handling tests: `python test_errors.py` (fake server; locked, dead, view-only, rate-limited, HTML/captcha, timeout, cancel).
+Downloads stream to `<name>.part` and are renamed atomically when complete — a 1 GB file never sits in RAM.
 
-## Notes
+## Tests
 
-- Original filenames come from `Content-Disposition` — saved exactly as shared
-- Duplicate grabs auto-rename `name (1).docx`, `name (2).docx`
-- Only works on links the owner allowed downloading; "view only" documents are server-side blocked
-- Not affiliated with Kingsoft/WPS. For documents you're authorized to access.
-
-## Project structure
-
+```bash
+python test_errors.py      # offline, fake server, no internet needed
 ```
-wps-grab/
-├── wps_core.py        # share link -> file, classified errors (no Qt)
-├── wps_grab_gui.py    # PyQt5 UI
-├── test_errors.py     # offline error-handling tests (fake server)
-├── WPS Grab.bat       # launcher (no console flash)
-├── test_live.py       # live end-to-end tests against real links
-├── wps_test.py        # CLI probe/debug tool
-├── wps_probe*.py      # reverse-engineering session artifacts (kept for reference)
-└── README.md
+
+Covers every error kind above plus stream-to-disk, duplicate names and cancellation. CI runs it on Python 3.10, 3.12 and 3.13.
+
+Live check against a real link (the owner must allow downloading):
+
+```bash
+WPS_TEST_LINK="https://www.kdocs.cn/l/<your-share-key>" python test_live.py
 ```
+
+## Project layout
+
+```text
+wps_core.py               # share link -> file, classified errors (stdlib only, no Qt)
+wps_grab.py               # CLI (stdlib only)
+wps_grab_gui.py           # PyQt5 desktop UI
+test_errors.py            # offline error-handling tests (fake server)
+test_live.py              # opt-in live test (WPS_TEST_LINK env var)
+mobile/termux-url-opener  # Android share-sheet target for Termux
+WPS Grab.bat              # Windows GUI launcher
+docs/screenshot.png       # README screenshot
+```
+
+## Limitations & disclaimer
+
+- Only works on links whose owner allowed downloading. View-only or restricted shares are refused server-side — this tool does not bypass logins, passwords, captchas or permissions.
+- The download API is undocumented and may change at any time. If it breaks, `test_live.py` shows which step failed.
+- Not affiliated with or endorsed by Kingsoft / WPS.
+- Use only for documents you are authorized to access.
+
+## License
+
+[GPL-3.0](LICENSE). The GUI uses PyQt5, which is GPL-3.0; the core and CLI are stdlib-only.

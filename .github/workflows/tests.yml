@@ -1,0 +1,24 @@
+name: tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Compile check (no PyQt5 needed)
+        run: python -m py_compile wps_core.py wps_grab.py wps_grab_gui.py
+      - name: Offline error-handling tests (fake server, no internet)
+        run: python test_errors.py
+      - name: CLI help smoke test
+        run: python wps_grab.py --help

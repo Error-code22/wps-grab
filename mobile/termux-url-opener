@@ -1,0 +1,30 @@
+#!/data/data/com.termux/files/usr/bin/bash
+# Android / Termux share target for WPS Grab.
+#
+# One-time setup in Termux:
+#   pkg install python
+#   termux-setup-storage
+#   git clone https://github.com/Error-code22/wps-grab ~/wps-grab
+#   mkdir -p ~/.termux
+#   cp ~/wps-grab/mobile/termux-url-opener ~/.termux/termux-url-opener
+#   chmod +x ~/.termux/termux-url-opener
+#
+# Then: share a WPS/KDocs link from WhatsApp (or any app) -> Share -> Termux.
+# The document is saved to ~/storage/downloads (visible in the Files app).
+
+URL="$1"
+DIR="$HOME/wps-grab"
+OUT="$HOME/storage/downloads"
+
+if [ ! -f "$DIR/wps_grab.py" ]; then
+    echo "wps-grab not found at $DIR"
+    echo "Clone it first: git clone https://github.com/Error-code22/wps-grab ~/wps-grab"
+    sleep 4
+    exit 1
+fi
+
+cd "$DIR" || exit 1
+python wps_grab.py "$URL" -o "$OUT"
+echo
+echo "Done. Press any key to close..."
+read -n 1 -s

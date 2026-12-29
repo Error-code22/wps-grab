@@ -1,0 +1,2 @@
+# GUI only — the CLI (wps_grab.py) needs nothing beyond the Python standard library.
+PyQt5>=5.15

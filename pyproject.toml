@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "wps-grab"
+version = "1.1.0"
+description = "Download documents from WPS/KDocs share links without the WPS app or an account"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "GPL-3.0-only" }
+dependencies = []
+
+[project.optional-dependencies]
+gui = ["PyQt5>=5.15"]
+
+[project.scripts]
+wps-grab = "wps_grab:main"
+
+[tool.setuptools]
+py-modules = ["wps_core", "wps_grab", "wps_grab_gui"]

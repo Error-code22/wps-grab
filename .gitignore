@@ -4,14 +4,20 @@ __pycache__/
 *.egg-info/
 .venv/
 venv/
+build/
+dist/
 
-# Downloaded test artifacts
+# Downloads / test output
 *.docx
 *.pdf
 *.xlsx
 *.pptx
 *.bin
+*.part
 downloaded_*
+
+# Local patches
+*.patch
 
 # OS
 Thumbs.db
