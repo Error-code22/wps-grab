@@ -6,24 +6,19 @@ No WPS app, no login. Core logic proven in wps_test.py.
 
 from __future__ import annotations
 
+import html
 import os
-import json
 import re
 import sys
-import urllib.parse
-import urllib.request
 from pathlib import Path
 
 from PyQt5 import QtCore, QtGui, QtWidgets
 
+from wps_core import GrabError, fetch_file, parse_key
+
 APP_NAME = "WPS Grab"
 APP_VERSION = "1.0"
 DOWNLOADS_DIR = Path.home() / "Downloads" / "WPS Grab"
-UA = (
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-    "(KHTML, like Gecko) Chrome/131.0 Safari/537.36"
-)
-
 # ---------------------------------------------------------------- palette
 DARK = {
     "bg": "#0f172a", "surface": "#1e293b", "surface2": "#273449",
@@ -34,26 +29,6 @@ DARK = {
 
 
 # ================================================================= core
-def parse_key(raw: str) -> str:
-    """Any wps/kdocs link format -> share key."""
-    raw = raw.strip()
-    parts = urllib.parse.urlparse(raw)
-    segs = [s for s in parts.path.strip("/").split("/") if s]
-    key = urllib.parse.unquote(segs[-1]).split("?")[0] if segs else ""
-    if not re.fullmatch(r"[A-Za-z0-9_-]{5,}", key):
-        raise ValueError(f"not a valid share link:\n{raw[:80]}")
-    return key
-
-
-def filename_from_headers(headers: dict) -> str | None:
-    cd = headers.get("Content-Disposition", "")
-    m = re.search(r"filename\*=utf-8''([^;]+)", cd, re.I)
-    if m:
-        return urllib.parse.unquote(m.group(1))
-    m = re.search(r'filename="?([^";]+)"?', cd, re.I)
-    return urllib.parse.unquote(m.group(1)) if m else None
-
-
 class GrabWorker(QtCore.QThread):
     """Resolves and downloads each link; emits progress for the UI."""
 
@@ -86,59 +61,31 @@ class GrabWorker(QtCore.QThread):
                 continue
             try:
                 key = parse_key(raw)
-            except ValueError as exc:
-                self._log("err", str(exc))
-                fail += 1
-                continue
+                self._log("info", f"[{i}] Resolving {key} …")
+                name, data = fetch_file(
+                    key,
+                    on_start=lambda n, i=i: self.file_start.emit(n, i),
+                    on_progress=self.file_progress.emit,
+                    should_stop=lambda: self._stop)
 
-            self._log("info", f"[{i}] Resolving {key} …")
-            try:
-                # 1. public download API (no login, Referer required)
-                api = f"https://www.kdocs.cn/api/office/file/{key}/download"
-                req = urllib.request.Request(api, headers={
-                    "User-Agent": UA, "Referer": f"https://www.kdocs.cn/l/{key}"})
-                with urllib.request.urlopen(req, timeout=30) as resp:
-                    data = json.loads(resp.read().decode("utf-8", "replace"))
-                direct = data.get("download_url") or ""
-                if not direct:
-                    raise RuntimeError("server gave no download URL "
-                                       "(owner may have disabled download)")
-
-                # 2. download the actual file with progress
-                req2 = urllib.request.Request(direct, headers={
-                    "User-Agent": UA, "Referer": f"https://www.kdocs.cn/l/{key}"})
-                with urllib.request.urlopen(req2, timeout=120) as resp:
-                    headers = dict(resp.headers)
-                    name = (filename_from_headers(headers)
-                            or f"wps_{key}.bin")
-                    total = int(headers.get("Content-Length") or 0)
-                    self.file_start.emit(name, i)
-                    chunks, got = [], 0
-                    while True:
-                        if self._stop:
-                            raise RuntimeError("cancelled")
-                        chunk = resp.read(65536)
-                        if not chunk:
-                            break
-                        chunks.append(chunk)
-                        got += len(chunk)
-                        if total:
-                            self.file_progress.emit(int(got * 100 / total))
-
-                # 3. save with a safe, unique name
                 safe = re.sub(r'[<>:"/\\|?*]', "_", name)[:150]
                 out = DOWNLOADS_DIR / safe
                 n = 1
                 while out.exists():
                     out = DOWNLOADS_DIR / f"{Path(safe).stem} ({n}){Path(safe).suffix}"
                     n += 1
-                out.write_bytes(b"".join(chunks))
+                out.write_bytes(data)
                 self.file_progress.emit(100)
                 self.file_done.emit(name, str(out))
-                self._log("ok", f"[{i}] Saved  {name}  ({got:,} bytes)")
+                self._log("ok", f"[{i}] Saved  {name}  ({len(data):,} bytes)")
                 ok += 1
-            except Exception as exc:  # noqa: BLE001 — worker reports to UI
-                self._log("err", f"[{i}] Failed  {exc}")
+            except GrabError as exc:
+                self._log("err", f"[{i}] {exc}")
+                if exc.detail and exc.kind not in ("bad_link", "cancelled"):
+                    self._log("info", f"      raw reply: {exc.detail[:160]}")
+                fail += 1
+            except Exception as exc:  # noqa: BLE001 — never let one link kill the batch
+                self._log("err", f"[{i}] Unexpected error: {type(exc).__name__}: {exc}")
                 fail += 1
 
         self.all_done.emit(ok, fail)
@@ -264,7 +211,8 @@ class MainWindow(QtWidgets.QMainWindow):
     def _append_log(self, kind: str, msg: str) -> None:
         colors = {"info": DARK["muted"], "ok": DARK["success"], "err": DARK["error"]}
         self.log_box.appendHtml(
-            f'<span style="color:{colors.get(kind, DARK["text"])}">{msg}</span>')
+            f'<span style="color:{colors.get(kind, DARK["text"])}">'
+            f'{html.escape(msg)}</span>')
 
     def on_grab(self) -> None:
         links = [ln for ln in self.input.toPlainText().splitlines() if ln.strip()]

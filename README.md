@@ -45,6 +45,7 @@ The "please install our app" page is a funnel; the file was always one API call 
 | Owner disabled download | ✅ handled — server refuses, app shows why |
 
 Live end-to-end tests: `python test_live.py` (hits real WPS servers).
+Offline error-handling tests: `python test_errors.py` (fake server; locked, dead, view-only, rate-limited, HTML/captcha, timeout, cancel).
 
 ## Notes
 
@@ -57,7 +58,9 @@ Live end-to-end tests: `python test_live.py` (hits real WPS servers).
 
 ```
 wps-grab/
-├── wps_grab_gui.py    # full app: core + PyQt5 UI (single file, ~330 lines)
+├── wps_core.py        # share link -> file, classified errors (no Qt)
+├── wps_grab_gui.py    # PyQt5 UI
+├── test_errors.py     # offline error-handling tests (fake server)
 ├── WPS Grab.bat       # launcher (no console flash)
 ├── test_live.py       # live end-to-end tests against real links
 ├── wps_test.py        # CLI probe/debug tool
